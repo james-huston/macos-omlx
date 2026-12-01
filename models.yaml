@@ -44,28 +44,29 @@ memory:
   # Never pin two role:brain models at once — the check fails (and --strict exits 1).
 
 cost:
+  # Battlemage-style: electricity × amortization (not machine sticker / TCO).
   # output $/token = watts/1000 * (1/decode_tps/3600) * usd_per_kwh * amortization
   watts: 120                  # TODO: measure with make bench POWER=1
   usd_per_kwh: 0.18
-  amortization: 3
+  amortization: 3             # same heuristic as battlemage-llama (not Studio capital)
   input_factor: 4             # prefill faster than decode → cheaper input
 
 models:
 
   # ===========================================================================
-  # PINNED — intended to stay resident together on 128 GB
+  # DEFAULT STACK — unpinned for now (TTL / on-demand); set pin: true to pin
   # ===========================================================================
 
   - name: gpt-oss-120b
     enabled: true
     type: llm
     role: brain
-    pin: true
+    pin: false
     alias: brain
     repo: mlx-community/gpt-oss-120b-MXFP4-Q4
     ctx: 131072
     est_mem_gb: 63
-    # decode_tps:           # filled by make bench … --update-manifest
+    decode_tps: 134           # quick solo @1k 2026-11-16
     litellm:
       description: "gpt-oss-120b MXFP4 (~63 GB). Primary brain."
       supports_function_calling: true
@@ -78,11 +79,12 @@ models:
     enabled: true
     type: llm
     role: worker
-    pin: true
+    pin: false
     alias: worker
     repo: mlx-community/Qwen3.5-35B-A3B-4bit
     ctx: 131072
     est_mem_gb: 20
+    decode_tps: 145           # quick solo @1k 2026-11-13
     litellm:
       description: "Qwen3.5-35B-A3B 4-bit (~20 GB). Fast worker for compression/titles/aux agent work."
       supports_function_calling: true
@@ -96,7 +98,7 @@ models:
     enabled: true
     type: embedding
     role: embedding
-    pin: true
+    pin: false
     repo: mlx-community/Qwen3-Embedding-0.6B-8bit
     ctx: 32768
     est_mem_gb: 1
@@ -208,6 +210,119 @@ models:
       supports_reasoning: true
     source: "HF mlx-community/GLM-4.5-Air-4bit (~56G on disk)"
     notes: "Story 002: unload gpt-oss before loading. smoke+agentic PASS; decode ~59 tok/s (slower than Coder-Next)."
+
+  - name: aris-38-27b
+    enabled: true
+    type: llm
+    role: worker
+    pin: false
+    ttl: 600
+    alias: aris
+    repo: YourAris/Aris-3.8-27B-MLX-8bit
+    ctx: 131072
+    est_mem_gb: 28
+    litellm:
+      description: "Aris 3.8-27B MLX 8-bit (~27 GB). Coding-agent FT of Arete/Qwen3.8-27B."
+      supports_function_calling: true
+      supports_tool_choice: false
+      supports_reasoning: true
+    source: "HF YourAris/Aris-3.8-27B-MLX-8bit (~27 GB weights)"
+    notes: "Story 002 follow-up. Dense Qwen3.8 coding-agent fine-tune. Prefer 8-bit on 128 GB Studio; 4-bit alt YourAris/Aris-3.8-27B-MLX-4bit."
+
+  - name: muse-glimmer-30b
+    enabled: true
+    type: vlm
+    role: worker
+    pin: false
+    ttl: 600
+    alias: glimmer
+    repo: mlx-community/Muse-Glimmer-30B-4bit
+    ctx: 131072
+    est_mem_gb: 18
+    litellm:
+      description: "Muse Glimmer 30B 4-bit (~17 GB). Meta dense VLM; coding eval follow-up."
+      supports_function_calling: true
+      supports_tool_choice: false
+      supports_reasoning: true
+      supports_vision: true
+    source: "HF mlx-community/Muse-Glimmer-30B-4bit (~17 GB weights)"
+    notes: "Story 002 follow-up. oMLX 0.6+ Qwen/Muse VLM path. Unpinned TTL worker/VLM lane."
+
+  - name: gemma4-12b
+    enabled: true
+    type: vlm
+    role: worker
+    pin: false
+    ttl: 600
+    alias: gemma-12b
+    repo: mlx-community/gemma-4-12B-it-4bit
+    ctx: 131072
+    est_mem_gb: 12
+    litellm:
+      description: "Gemma 4 12B IT 4-bit. Small VLM/worker for coding eval."
+      supports_function_calling: true
+      supports_tool_choice: false
+      supports_reasoning: true
+      supports_vision: true
+    source: "HF mlx-community/gemma-4-12B-it-4bit"
+    notes: "Story 002 follow-up. Instruction-tuned Gemma 4; unpinned TTL."
+
+  - name: gemma4-31b
+    enabled: true
+    type: vlm
+    role: worker
+    pin: false
+    ttl: 600
+    alias: gemma-31b
+    repo: mlx-community/gemma-4-31b-it-4bit
+    ctx: 131072
+    est_mem_gb: 18
+    litellm:
+      description: "Gemma 4 31B IT 4-bit (~17 GB disk). Mid-size VLM/worker for coding eval."
+      supports_function_calling: true
+      supports_tool_choice: false
+      supports_reasoning: true
+      supports_vision: true
+    source: "HF mlx-community/gemma-4-31b-it-4bit (~17 GB weights)"
+    notes: "Story 002 follow-up. Instruction-tuned Gemma 4; unpinned TTL. Do not pin with large brains."
+
+  - name: inkling2-mini
+    enabled: true
+    type: vlm
+    role: worker
+    pin: false
+    ttl: 600
+    alias: inkling-mini
+    repo: mlx-community/Inkling-2-Mini-oQ4e-mtp
+    ctx: 1048576
+    est_mem_gb: 17
+    litellm:
+      description: "Inkling 2 Mini oQ4e+MTP (~16 GB). Looped MoE VLM; bundled DSpark draft."
+      supports_function_calling: true
+      supports_tool_choice: false
+      supports_reasoning: true
+      supports_vision: true
+    source: "HF mlx-community/Inkling-2-Mini-oQ4e-mtp (~15.7 GiB incl. DSpark mtp.safetensors)"
+    notes: "Story 002 follow-up. Needs oMLX >= 0.8.1. Prefer mtp_enabled for DSpark; not DFlash."
+
+  - name: qwen38-flash-next
+    enabled: true
+    type: vlm
+    role: brain
+    pin: false
+    ttl: 600
+    alias: flash-next
+    repo: Jundot/Qwen3.8-Flash-Next-oQ4e-mtp
+    ctx: 262144
+    est_mem_gb: 108
+    litellm:
+      description: "Qwen3.8-Flash-Next oQ4e+MTP (~108 GB). Qwen4-arch MoE; compare to Strata UD-Q4_K_XL."
+      supports_function_calling: true
+      supports_tool_choice: false
+      supports_reasoning: true
+      supports_vision: true
+    source: "HF Jundot/Qwen3.8-Flash-Next-oQ4e-mtp (~100.3 GiB tensors / ~108 GB disk)"
+    notes: "Story 002 follow-up. Needs oMLX >= 0.8. Do not pin with gpt-oss/qwen35-122b. Prefer mtp_enabled. oQ6e too big for 128 GB."
 
   # ===========================================================================
   # CANDIDATES — documented, not downloaded

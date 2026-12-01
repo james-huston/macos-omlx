@@ -32,6 +32,10 @@ measured smoke, tool-use, and real coding-task results — without oversubscribi
 | Should | `qwen3-coder-30b` | `mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit` | coding worker | ~18 GB (verify) | Compare vs pinned `qwen35-35b-a3b` |
 | Should | `glm47-flash` | `mlx-community/GLM-4.7-Flash-4bit` | coding worker | ~17–20 GB (verify) | Buddy family; battlemage already has GGUF flash variants |
 | Should | `glm45-air` | `mlx-community/GLM-4.5-Air-4bit` | coding brain / alt | ~60 GB (verify) | Compare vs `gpt-oss-120b` / Coder-Next |
+| Follow-up | `aris-38-27b` | `YourAris/Aris-3.8-27B-MLX-8bit` | coding worker | ~28 GB | Arete/Qwen3.8 coding-agent FT (2026-11-20) |
+| Follow-up | `muse-glimmer-30b` | `mlx-community/Muse-Glimmer-30B-4bit` | worker / VLM | ~18 GB | Meta dense VLM (2026-11-20) |
+| Follow-up | `gemma4-12b` | `mlx-community/gemma-4-12B-it-4bit` | worker / VLM | ~12 GB | Gemma 4 12B IT (2026-11-23) |
+| Follow-up | `gemma4-31b` | `mlx-community/gemma-4-31b-it-4bit` | worker / VLM | ~18 GB | Gemma 4 31B IT (~17 GB disk; 2026-11-23) |
 
 Optional follow-up (not required to close this story): `GLM-4.7-Flash-8bit` if 4bit quality is soft
 but tool-use passes; `Qwen3-Coder-Next-6bit` if 4bit quality is soft and RAM allows after unload.
@@ -149,10 +153,110 @@ decision is to replace it.
 | 2026-11-16 | 0.1 | Initial draft — shortlist Qwen3-Coder + GLM Flash/Air | James / Auto |
 | 2026-11-16 | 0.2 | Downloads, smoke, tool-use, quick bench; LiteLLM sync; provisional lean | Auto |
 | 2026-11-16 | 0.3 | Idempotent-ledger coding eval harness + four-model scorecard | Auto |
+| 2026-11-17 | 0.4 | Added gpt-oss-120b ledger baseline (13/13); harness skip-unload for self | Auto |
+| 2026-11-20 | 0.5 | Added Aris-3.8-27B + Muse Glimmer 30B; ledger 13/13 both; LiteLLM sync | Auto |
+| 2026-11-23 | 0.6 | Added Gemma 4 12B+31B IT; ledger 13/13 both; LiteLLM sync | Auto |
+| 2026-11-24 | 0.7 | DFlash/DFlash2 coding A/B across all compatible models; docs + helper script | Auto |
 
 ## Dev Agent Record
 
 ### Completion Notes
+
+**2026-12-01 — Qwen3.8-Flash-Next on oMLX (oQ4e-mtp) vs Strata**
+
+Downloaded `Jundot/Qwen3.8-Flash-Next-oQ4e-mtp` (~100 GB). LiteLLM:
+`bingc-studio5-qwen38-flash-next`. Spike: `docs/spikes/2026-12-01-qwen38-flash-next-omlx.md`.
+
+| Runtime | Ledger | Decode | Notes |
+|---------|--------|-------:|-------|
+| **Strata** UD-Q4_K_XL + DFlash2 | 13/13 | **~151** | peak |
+| **oMLX** oQ4e-mtp + Lightning MTP | 13/13 | **~60** | PLE forced SSD mmap (~2.5× slower warning) |
+
+Same quality on the ledger; Strata wins speed on 128 GB. oMLX still the multi-model host;
+Flash-Next there is usable but not a Strata replacement at this memory tier.
+
+**2026-11-25 — Qwen3.8-Flash-Next on Strata (UD-Q4_K_XL + DFlash2)**
+
+Same spike pattern as Hy4. `strata launch --family unsloth --model UD-Q4_K_XL` on `:8080`
+(engine auto-bumped to 0.1.69). Probe: `scripts/flash-next-strata-probe.sh`.
+Details: `docs/spikes/2026-11-25-qwen38-flash-next-strata.md`.
+
+| Check | Result |
+|-------|--------|
+| Smoke | PASS (`OK`) |
+| Ledger | **13/13 PASS** |
+| Decode | **~150.8 tok/s** (DFlash2 accept ~94%) |
+| Wall | ~18.2 s / 1070 completion tokens |
+
+Fastest perfect-ledger decode on this Studio so far (beats Hy4 ~109 and oMLX Inkling/Qwen
+lanes). Keep as Strata-only candidate; stop oMLX large residents while serving.
+
+**2026-11-25 — Inkling 2 Mini (oQ4e + DSpark MTP)**
+
+oMLX upgraded to **0.8.3**. Downloaded `mlx-community/Inkling-2-Mini-oQ4e-mtp` (~16 GB incl.
+bundled `mtp.safetensors`). Auto-selected speculative backend = **DSpark** (`mtp_enabled`).
+LiteLLM: `bingc-studio5-inkling2-mini`. Spike: `docs/spikes/2026-11-25-inkling2-mini.md`.
+
+| Model | HF repo | Disk | Ledger | Gen | Decode |
+|-------|---------|------|--------|-----|--------|
+| `inkling2-mini` | `mlx-community/Inkling-2-Mini-oQ4e-mtp` | ~16 GB | **13/13 PASS** | ~43s | ~79.6 tok/s (MTP accept ~74–95%) |
+
+Competitive mid-size VLM/worker; keep unpinned TTL.
+
+**Reasoning-effort sweep** (`scripts/inkling-effort-ab.sh`, all 13/13): **0.3 best latency**
+(~16s / 1620 toks / ~101 tok/s); 0.0 ~48s; 0.7 ~62s; default **0.9** burned 16k toks
+(`finish=length`) before code landed in `reasoning_content`. Prefer explicit ~0.3 for coding
+worker defaults rather than template default 0.9.
+
+**2026-11-24 — DFlash / DFlash2 coding A/B**
+
+Downloaded matching `z-lab/*-DFlash*` drafts into `~/.omlx/dflash-drafts/` and measured
+off vs on decode on the ledger task. Details: `docs/spikes/2026-11-24-dflash-coding-ab.md`,
+`scripts/dflash-coding-ab.sh`, `generated/dflash-ab/results.jsonl`.
+
+| Model | Off→On tok/s | Speedup | On ledger |
+|-------|--------------|---------|-----------|
+| `aris-38-27b` | 18.2 → **70.9** | **3.90×** | 13/13 |
+| `muse-glimmer-30b` | 31.2 → 52.6 | 1.69× | 13/13 |
+| `gemma4-31b` | 26.0 → 42.6 | 1.64× | 13/13 |
+| `qwen35-122b-a10b` | 83.3 → 119.4 | 1.43× | 13/13 |
+| `qwen35-35b-a3b` | 150.9 → 215.6 | 1.43× | 9/13 (regress) |
+| `gemma4-12b` | 62.2 → 78.0 | 1.25× | 13/13 |
+| `qwen3-coder-30b` | 129.5 → 133.4 | ~1.03× | 13/13 this ON / flaky OFF |
+
+**Lean:** keep DFlash2 on **Aris** (and strongly consider Muse / Gemma 31B / Qwen3.5-122B).
+Re-check Qwen3.5-35B before defaulting DFlash (speed up, ledger fail this pass).
+gpt-oss / GLM / Coder-Next remain non-compatible on this oMLX build.
+
+**2026-11-23 — Gemma 4 12B + 31B IT**
+
+Downloaded + `/admin/api/reload` → aliases applied. LiteLLM:
+`bingc-studio5-gemma4-12b`, `bingc-studio5-gemma4-31b`.
+
+| Model | HF repo | Disk | Ledger | Gen |
+|-------|---------|------|--------|-----|
+| `gemma4-12b` | `mlx-community/gemma-4-12B-it-4bit` | ~6.3 GB | **13/13 PASS** | ~22s |
+| `gemma4-31b` | `mlx-community/gemma-4-31b-it-4bit` | ~17 GB | **13/13 PASS** | ~56s |
+
+Both unpinned TTL VLMs (`type: vlm`, `supports_vision: true`). 12B is the fastest
+perfect-ledger worker so far after Coder-Next / gpt-oss; 31B sits with Aris speed-wise.
+
+**2026-11-20 — Aris 3.8-27B + Muse Glimmer 30B**
+
+Downloaded + Admin reload → aliases applied. LiteLLM:
+`bingc-studio5-aris-38-27b`, `bingc-studio5-muse-glimmer-30b`.
+
+| Model | HF repo | Disk | Smoke | Ledger | Gen |
+|-------|---------|------|-------|--------|-----|
+| `aris-38-27b` | `YourAris/Aris-3.8-27B-MLX-8bit` | ~27 GB | OK | **13/13 PASS** | ~64s |
+| `muse-glimmer-30b` | `mlx-community/Muse-Glimmer-30B-4bit` | ~18 GB | OK | **13/13 PASS** | ~149s |
+
+Both run as unpinned TTL workers (thinking disabled in ledger harness). Aris is the faster
+coding-agent lane of the two; Glimmer is slower but still clears the challenge and adds VLM.
+
+**Provisional lean (updated):** worker coding lane now has two perfect ledger survivors —
+prefer **`aris-38-27b`** over Flash/Coder-30B for dense mid-size coding; keep Glimmer as
+optional VLM/worker. Brain lane unchanged (`qwen3-coder-next` / `gpt-oss-120b`).
 
 **2026-11-16 — automated eval on Studio**
 
@@ -174,26 +278,36 @@ Primary `gpt-oss-120b` re-pinned after brain tests.
 - Worker lane: **`glm47-flash`** if concurrency matters; **`qwen3-coder-30b`** if Qwen-family consistency / peak single-stream speed.
 - Air: keep as optional alt or drop if Hermes matrix doesn’t beat Coder-Next.
 
-**Coding challenge (2026-11-16):** mid-level *idempotent ledger* (`tests/coding_eval/`).
+**Coding challenge (2026-11-16 / 2026-11-17):** mid-level *idempotent ledger* (`tests/coding_eval/`).
 Hidden oracle: 13 pytest cases. Model must emit `ledger.py` only; we score it.
 
 | Model | Result | Notes |
 |-------|--------|-------|
 | `qwen3-coder-next` | **13/13 PASS** | Clean; ~20s gen |
+| `gpt-oss-120b` | **13/13 PASS** | Clean; ~25s gen (baseline primary brain; 2026-11-17) |
+| `aris-38-27b` | **13/13 PASS** | Clean; ~64s gen (2026-11-20; Arete/Qwen3.8 coding-agent FT) |
+| `muse-glimmer-30b` | **13/13 PASS** | Clean; ~149s gen (2026-11-20; dense VLM worker) |
+| `gemma4-12b` | **13/13 PASS** | Clean; ~22s gen (2026-11-23; Gemma 4 12B IT VLM) |
+| `gemma4-31b` | **13/13 PASS** | Clean; ~56s gen (2026-11-23; Gemma 4 31B IT VLM) |
+| `qwen38-flash-next` (Strata) | **13/13 PASS** | ~18s gen / **~151 tok/s** (2026-11-25; UD-Q4_K_XL + DFlash2) |
+| `inkling2-mini` | **13/13 PASS** | Clean; ~43s gen (2026-11-25; oQ4e + DSpark MTP ~80 tok/s) |
+| `qwen35-35b-a3b` | **13/13 PASS** | Clean; ~21s gen (2026-11-24 baseline; DFlash ON later 9/13) |
+| `qwen35-122b-a10b` | **13/13 PASS** | Clean; ~35s gen (2026-11-24) |
 | `glm45-air` | **13/13 PASS** | Clean; ~78s gen |
-| `qwen3-coder-30b` | 9/13 FAIL | Idempotency bugs + typo `_account` vs `_accounts` |
+| `qwen3-coder-30b` | 4–9/13 FAIL | Flaky across runs; DFlash ON cleared 13/13 once (2026-11-24) |
 | `glm47-flash` | 4/13 FAIL* | First run: thinking burned 4096 tokens (PARSE_FAIL). Retry w/ thinking off: code emitted but missing `__init__` (`_idempotency_store`) |
 
-\*Flash needs `chat_template_kwargs.enable_thinking=false` (wired into `run_eval.py`).
+\*Flash / Aris / Muse / Gemma / Qwen need `chat_template_kwargs.enable_thinking=false` (wired into `run_eval.py`).
 
 **Provisional promote lean (updated):**
-- Brain: **`qwen3-coder-next`** (speed + perfect challenge) over Air (also perfect, slower).
-- Worker: neither Flash nor Coder-30B cleared the ledger bar; keep both unpinned for more tasks or prefer Coder-Next as coding lane and keep `qwen35-35b-a3b` as general worker.
+- Brain: **`qwen3-coder-next`** still strong; **`qwen35-122b-a10b`** clears ledger and gains ~1.4× with DFlash. Keep gpt-oss as general pinned brain.
+- Worker: with DFlash2, **`aris-38-27b`** jumps to ~71 tok/s (best dense mid-size). **`gemma4-12b`** remains the small fast lane; Muse/Gemma31 benefit from DFlash. Flash/Coder-30B remain secondary.
 - Still open: final promote/drop + Hermes live smoke if desired (AC 7).
 
 ### File List
 
-- `models.yaml` (shortlist enabled + measured sizes/tps)
+- `models.yaml` (shortlist + Aris/Glimmer/Gemma enabled + measured sizes)
+- `docs/spikes/2026-11-24-dflash-coding-ab.md`, `scripts/dflash-coding-ab.sh`
 - `docs/stories/002-evaluate-coding-models.md`, `docs/stories/README.md`
 - `tests/coding_eval/` (PROMPT, hidden tests, `run_eval.py`)
 - `benchmarks/results/2026-11-16-host.jsonl`

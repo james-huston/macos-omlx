@@ -4,6 +4,10 @@
 # Host-specific rendered client configs (from docs/app-configs/*.yaml.template)
 docs/app-configs/generated/*.yaml
 
+# Local image-gen / video-upscale outputs
+/generated/images/
+/generated/video/
+
 # Python
 __pycache__/
 *.py[cod]
@@ -31,3 +35,10 @@ tests/tool_use/.venv/**
 
 # Claude / agent local artifacts
 .claude/
+
+# Coding/perf probe workdirs (keep summary jsonl when explicitly added)
+/generated/dflash-ab/.venv/
+/generated/dflash-ab/**/__pycache__/
+/generated/flash-next-strata/
+/generated/hy4-strata/
+/generated/**/.pytest_cache/

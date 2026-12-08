@@ -209,6 +209,27 @@ models:
     source: "HF mlx-community/GLM-4.5-Air-4bit (~56G on disk)"
     notes: "Story 002: unload gpt-oss before loading. smoke+agentic PASS; decode ~59 tok/s (slower than Coder-Next)."
 
+
+  - name: qwen4-35b-a3b
+    enabled: true
+    type: vlm
+    role: brain
+    pin: false
+    ttl: 600
+    alias: qwen4
+    repo: mlx-community/Qwen4-35B-A3B-oQ4e-mtp
+    ctx: 1048576
+    est_mem_gb: 37
+    decode_tps: 263           # count 1-40 @ thinking off, 2026-12-07
+    litellm:
+      description: "Qwen4-35B-A3B oQ4e+MTP (~37 GB). Production Qwen4 MoE VLM; successor to Flash-Next."
+      supports_function_calling: true
+      supports_tool_choice: false
+      supports_reasoning: true
+      supports_vision: true
+    source: "HF mlx-community/Qwen4-35B-A3B-oQ4e-mtp (~33G on disk / ~37 GB resident)"
+    notes: "Needs oMLX >= 0.8.5 + trust_remote_code + xgrammar (brew --with-grammar or pip into libexec). Prefer mtp_enabled. Job-queue eval 23/23 in 21s (2026-12-07). Leave qwen4_ple_ssd_offload false on 128 GB."
+
   # ===========================================================================
   # CANDIDATES — documented, not downloaded
   # ===========================================================================
